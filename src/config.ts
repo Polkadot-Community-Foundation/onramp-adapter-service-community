@@ -243,6 +243,8 @@ const configSchema = z
          * behind an ingress is one bucket for everyone.
          */
         trusted_proxy_cidrs: z.array(z.string().min(1)).default([]),
+        /** Off keeps the client address out of request and rate-limit log lines. */
+        log_client_address: z.boolean().default(true),
       })
       .strict(),
     meld: z
@@ -322,6 +324,12 @@ const configSchema = z
          * at all.
          */
         mode: z.enum(['personhood', 'insecure_dev']),
+        /**
+         * Permits `insecure_dev` with `environment: "production"`, and nothing else. For an internal
+         * test instance whose every caller is the operator; every other production guard still
+         * applies. Refused unless both of those are set, so it cannot linger as a stale assertion.
+         */
+        allow_insecure_dev_in_production: z.boolean().default(false),
         /**
          * Personhood's configuration. Optional as a shape and required by the superRefine when
          * `mode` is `personhood`: a mode with no key/RPC/collection must fail at boot, never
@@ -863,11 +871,25 @@ const configSchema = z
 
     refineHeadless(cfg, ctx);
 
-    if (cfg.auth.mode === 'insecure_dev' && cfg.environment !== 'development') {
+    const insecureDevOptIn = cfg.auth.allow_insecure_dev_in_production;
+    if (
+      cfg.auth.mode === 'insecure_dev' &&
+      cfg.environment !== 'development' &&
+      !(insecureDevOptIn && cfg.environment === 'production')
+    ) {
       ctx.addIssue({
         code: 'custom',
         path: ['auth', 'mode'],
         message: `auth.mode "insecure_dev" is refused when environment is "${cfg.environment}"; it has no data separation between callers.`,
+      });
+    }
+    if (insecureDevOptIn && (cfg.auth.mode !== 'insecure_dev' || cfg.environment !== 'production')) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['auth', 'allow_insecure_dev_in_production'],
+        message:
+          'auth.allow_insecure_dev_in_production applies only to auth.mode "insecure_dev" with environment ' +
+          `"production", not mode "${cfg.auth.mode}" in "${cfg.environment}". Remove it.`,
       });
     }
 
