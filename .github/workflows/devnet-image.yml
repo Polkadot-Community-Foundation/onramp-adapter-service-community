@@ -138,14 +138,8 @@ jobs:
 
       - uses: docker/setup-buildx-action@37fe631027851001ddb9b187196cc803df7f5f0e # v4.3.0
 
-      # See reusable-build-images.yml: buildx only reads the Actions cache through these.
-      - name: Expose the Actions cache to buildx
-        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
-        with:
-          script: |
-            core.exportVariable('ACTIONS_RESULTS_URL', process.env.ACTIONS_RESULTS_URL || '');
-            core.exportVariable('ACTIONS_RUNTIME_TOKEN', process.env.ACTIONS_RUNTIME_TOKEN || '');
-
+      # No external layer cache: nothing is imported from, or exported to, a cache that other
+      # workflow runs can write.
       - name: Bake and push
         run: |
           set -euo pipefail
@@ -156,8 +150,6 @@ jobs:
             --set "app.args.BUILD_DATE=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
             --set "*.attest=type=sbom" \
             --set "*.attest=type=provenance,mode=max" \
-            --set "*.cache-from=type=gha,scope=devnet" \
-            --set "*.cache-to=type=gha,scope=devnet,mode=max,ignore-error=true" \
             --push
 
       - id: summary
