@@ -254,8 +254,8 @@ const UPDATE_QUERY =
 
 /**
  * The store. Owns the pool and every statement; the rest of the service talks to it only through
- * `reserve`, `create`, `byId`, `byAlias`, `cancel`, `byReference`, `list`, `pruneRefusals`,
- * `claim`, `release`, `update` and `close`.
+ * `reserve`, `create`, `byId`, `byAlias`, `cancel`, `markReturned`, `byReference`, `list`,
+ * `pruneRefusals`, `claim`, `release`, `update` and `close`.
  */
 export class FundingStore {
   private constructor(private readonly pool: Pool) {}
@@ -543,6 +543,17 @@ export class FundingStore {
       [now, id, alias, productId],
     );
     return updated;
+  }
+
+  /**
+   * Stamp the buyer's first visit to the return page; a later visit leaves it alone.
+   * Unscoped: the caller is the buyer's browser, which holds no credential.
+   */
+  async markReturned(id: string, now: number): Promise<void> {
+    await this.pool.query('UPDATE funding_requests SET returned_at = $1 WHERE id = $2 AND returned_at IS NULL', [
+      now,
+      id,
+    ]);
   }
 
   /**

@@ -260,6 +260,8 @@ export interface FundingRequestDto {
    * has should treat the sale as changed after it paid. Present only while the request is live.
    */
   depositConflictAt?: number;
+  /** When the buyer's browser first reached the return page. Says nothing about a payment. */
+  buyerReturnedAt?: number;
   createdAt: number;
   updatedAt: number;
   history: TimelineEntry[];
@@ -312,6 +314,7 @@ export function toFundingRequestDto(record: FundingRecord, now: number): Funding
     ...(live && record.expires_at !== undefined ? { expiresAt: record.expires_at } : {}),
     ...(record.cancelled_at === undefined ? {} : { cancelledAt: record.cancelled_at }),
     ...(live ? depositDisclosure(record) : {}),
+    ...(record.returned_at === undefined ? {} : { buyerReturnedAt: record.returned_at }),
     createdAt: record.created_at,
     updatedAt: record.updated_at,
     history: record.status_history,
