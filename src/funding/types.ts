@@ -138,6 +138,8 @@ export interface FundingRecord {
   /** When the conflict was recorded. The worker skips a report naming the conflicting address
    *  already on file (`depositIsNew`), so it is stamped once per conflicting address. */
   deposit_conflict_at?: number | undefined;
+  /** When the buyer's browser first reached `GET /meld/return`. A visit, not a payment. */
+  returned_at?: number | undefined;
   status_history: TimelineEntry[];
   created_at: number;
   updated_at: number;
