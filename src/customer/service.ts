@@ -14,16 +14,21 @@ export interface KnownCustomer {
   hasEmail: boolean;
 }
 
+/** Bounds Meld's message in a log line; the body is Meld's. */
+const MELD_TEXT_MAX = 500;
+
 /**
- * Meld's message can repeat what the buyer typed, so only its status and code go on.
- * A `400` or `422` is Meld's verdict on the data; anything else leaves the outcome open.
+ * Meld's message can repeat what the buyer typed, so only its status and code go on, unless
+ * `withMeldText` says the request carried no buyer data. A `400` or `422` is Meld's verdict on
+ * the data; anything else leaves the outcome open.
  */
-async function quietly<T>(call: () => Promise<T>): Promise<T> {
+async function quietly<T>(call: () => Promise<T>, withMeldText = false): Promise<T> {
   try {
     return await call();
   } catch (cause) {
     if (!(cause instanceof MeldHttpError)) throw cause;
-    const detail = `Meld answered HTTP ${String(cause.status)} ${cause.code ?? ''} (request ${cause.requestId ?? 'unknown'}).`;
+    let detail = `Meld answered HTTP ${String(cause.status)} ${cause.code ?? ''} (request ${cause.requestId ?? 'unknown'}).`;
+    if (withMeldText) detail += ` Meld said: ${JSON.stringify({ message: cause.detail?.slice(0, MELD_TEXT_MAX), errors: cause.errors })}`;
     if (cause.status !== 400 && cause.status !== 422) throw upstreamUnavailable(detail);
     throw reject({ tag: 'Other', value: { code: 'CUSTOMER_REJECTED', message: 'The provider did not accept this request.' } }, detail);
   }
@@ -82,10 +87,15 @@ export class CustomerService {
     }
   }
 
-  /** Meld shares the result with `provider` only. */
+  /**
+   * Meld shares the result with `provider` only. The request names the verifier, the mode and
+   * the provider and holds no buyer data; Meld's reasons for refusing it are logged. They concern
+   * the Meld customer and can quote a field it holds (name, date of birth, email); that text goes
+   * to the operator log only, never to the client.
+   */
   async startKyc(keyHash: string, provider: string): Promise<KycStart> {
     const { meldCustomerId } = await this.offered(keyHash, provider);
-    return quietly(() => this.meld.startKyc(meldCustomerId, [provider]));
+    return quietly(() => this.meld.startKyc(meldCustomerId, [provider]), true);
   }
 
   private async offered(keyHash: string, provider: string): Promise<KnownCustomer> {

@@ -40,6 +40,11 @@ export class MeldHttpError extends Error {
     readonly providerDetail?: string,
     /** Meld's `requestId`, the reference its support asks for. */
     readonly requestId?: string,
+    /**
+     * Meld's `errors` array, which names the field a `400` is about. Operator-facing only, like
+     * `providerDetail`: an entry can repeat a value from the request.
+     */
+    readonly errors: readonly string[] = [],
   ) {
     super(`Meld answered HTTP ${String(status)}.`);
     this.name = 'MeldHttpError';
@@ -139,6 +144,7 @@ export class MeldTransport {
       let detail: string | undefined;
       let providerDetail: string | undefined;
       let requestId: string | undefined;
+      let errors: string[] = [];
       try {
         const body = (await response.json()) as {
           error?: unknown;
@@ -146,6 +152,7 @@ export class MeldTransport {
           message?: unknown;
           serviceProviderDetails?: unknown;
           requestId?: unknown;
+          errors?: unknown;
         };
         if (typeof body.error === 'string') code = body.error;
         else if (typeof body.code === 'string') code = body.code;
@@ -156,10 +163,11 @@ export class MeldTransport {
           const nested = (provider as { message?: unknown }).message;
           if (typeof nested === 'string') providerDetail = nested;
         }
+        errors = errorEntries(body.errors);
       } catch {
         // no JSON body; the status carries the signal on its own
       }
-      throw new MeldHttpError(response.status, code, detail, providerDetail, requestId);
+      throw new MeldHttpError(response.status, code, detail, providerDetail, requestId, errors);
     }
 
     try {
@@ -170,6 +178,31 @@ export class MeldTransport {
       throw upstreamUnavailable(`Meld ${method} ${path} returned a body that is not JSON.`);
     }
   }
+}
+
+const MAX_ERROR_ENTRIES = 10;
+const MAX_ERROR_ENTRY_LENGTH = 200;
+
+/**
+ * Meld's `errors` as text: a string entry as sent, an object entry as its `field` and `message`.
+ * Bounded in count and length, because the body is Meld's and the result goes into a log line.
+ */
+function errorEntries(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const entries: string[] = [];
+  for (const entry of raw.slice(0, MAX_ERROR_ENTRIES)) {
+    let text: string | undefined;
+    if (typeof entry === 'string') text = entry;
+    else if (typeof entry === 'object' && entry !== null) {
+      const { field, message } = entry as { field?: unknown; message?: unknown };
+      const parts = [field, message].filter((part): part is string => typeof part === 'string');
+      if (parts.length > 0) text = parts.join(': ');
+    }
+    if (text !== undefined) entries.push(text.slice(0, MAX_ERROR_ENTRY_LENGTH));
+  }
+  // So that a dropped entry never reads as "Meld sent none".
+  if (raw.length > entries.length) entries.push(`(+${String(raw.length - entries.length)} not shown)`);
+  return entries;
 }
 
 /** One place where an unreadable upstream body becomes an upstream failure. */

@@ -127,6 +127,20 @@ describe('CustomerService readiness steps', () => {
     });
   });
 
+  it("logs Meld's message and errors when it refuses to start identity verification", async () => {
+    await withService(async (service, meld) => {
+      await service.register(HASH, PROFILE);
+      meld.startKyc.mockRejectedValueOnce(
+        new MeldHttpError(400, 'BAD_REQUEST', 'Request is invalid', undefined, 'req-2', ['targetServiceProviders: not enabled']),
+      );
+      await expect(service.startKyc(HASH, 'BANXA')).rejects.toMatchObject({
+        ...refusal('CUSTOMER_REJECTED'),
+        message:
+          'Meld answered HTTP 400 BAD_REQUEST (request req-2). Meld said: {"message":"Request is invalid","errors":["targetServiceProviders: not enabled"]}',
+      });
+    });
+  });
+
   it('shares identity verification with the chosen provider only', async () => {
     await withService(async (service, meld) => {
       const rejected: KycStart = { outcome: 'rejected', reason: 'DOCUMENT_FORGED' };
